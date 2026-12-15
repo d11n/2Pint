@@ -1,0 +1,9 @@
+# Local settings (server names, paths)
+2Pint-UpdateR.json
+settings.json
+credentials.json
+
+# Downloads / extracted packages
+*.zip
+Extracted/
+*.log
