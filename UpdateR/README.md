@@ -15,6 +15,8 @@ A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, 
 2. **Update** downloads the new packages (SHA256 checked), prepares them and checks the MSI inside (ProductVersion, UpgradeCode) against what is installed right now.
 3. The **Install dialog** lists the updates. With a DeployR update it also asks whether to regenerate the boot image, for the DeployR passcode (checked before anything is installed, never saved), the boot image ID and the delay.
 
+<img src="images/updater-install.png" alt="Install dialog" width="420">
+
 After a successful install the used zips and extracted files are removed. Cancel in the Install dialog keeps the prepared packages; the button then installs directly.
 
 ## Targets
@@ -28,6 +30,9 @@ Running from a domain-joined machine is the simplest. Outside a domain you need 
 
 ## StifleR clients
 
+![StifleR clients view](images/updater-clients.png)
+<sub>Illustration with example data.</sub>
+
 Switch the header to **StifleR clients**:
 
 1. **Check for updates** reads the clients from the StifleR API: version, connected or not, last connection, and the newest release in the client's channel. Outdated clients that are connected are ticked.
@@ -35,6 +40,12 @@ Switch the header to **StifleR clients**:
 3. Up to 10 clients are updated at the same time (configurable in Settings).
 
 The clients need WinRM, for example by GPO (WinRM service, the "Allow remote server management through WinRM" policy and a firewall rule limited to the machine running UpdateR), and the account running UpdateR needs admin rights on them.
+
+## Settings
+
+<img src="images/updater-settings.png" alt="Settings" width="520">
+
+Target (this computer or remote servers, server list from StifleR or typed in, account), download folder, DeployR boot image and delay, client DNS suffix and how many clients are updated at the same time.
 
 ## Requirements
 

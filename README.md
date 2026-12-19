@@ -86,8 +86,12 @@ A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date from 
 ### StifleR clients
 <img src="UpdateR/images/updater-clients.png" alt="StifleR clients view" width="380" align="right">
 
-- Clients come from the **StifleR API** with version and connection state; outdated, connected ones are ticked.
-- WinRM is checked first, then the client MSI from the same release is installed silently, **10 clients at a time**.
+- Switch the header to **StifleR clients**. **Check for updates** reads every client from the **StifleR API**: installed version, newest release in its channel, connected or not, last connection.
+- Outdated clients that are connected are **ticked automatically**. Tick or untick any client, or use the header box, *Select outdated + online* and *Clear selection*.
+- **Update** checks **WinRM** on the ticked clients first: unreachable clients are marked *WinRM not reachable* and skipped, nothing is downloaded for them.
+- The client MSI comes from the **same StifleR release** as the servers (SHA256 and UpgradeCode checked). It is copied to each client and installed silently, **up to 10 clients at a time**; the client keeps its settings.
+- Same or newer version on a client is skipped (unless Force is on). Every client gets its result in the Status column and the activity log.
+- Needs WinRM on the clients (e.g. by GPO, firewall limited to the machine running UpdateR) and admin rights there.
 
 <br clear="right">
 
