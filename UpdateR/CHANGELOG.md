@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0 - StifleR clients
+- New **Servers | StifleR clients** switch in the header.
+- **Check for updates** in the clients view reads the clients from the StifleR API (`POST /api/search/client-extended`): version, connected or not, last connection; compared with the newest StifleR release in the client's own channel.
+- Outdated clients that are connected are ticked; "Select outdated + online", "Clear selection" and a select-all box in the header.
+- **Update** checks WinRM on the selected clients first (nothing is downloaded for unreachable clients), then takes `StifleR-ClientApp-x64.msi` out of the StifleR zip (SHA256 + UpgradeCode checked), copies it to each client over WinRM and installs it silently (`msiexec /i /qn /norestart`, log in `C:\Windows\Temp` on the client). The client keeps its settings.
+- Up to N clients at the same time (Settings → STIFLER CLIENTS, default 10), 20 minutes per client at most. Same or newer version is skipped unless Force is on.
+- Client names come from StifleR as short names; the DNS suffix is taken from the StifleR URL or set in Settings.
+
 ## 2.4.0
 - The three bars show the facts that matter: **TARGET** (server names + access OK / problem), **STATUS** (time of the last check and what it found, ready to install, installed / failed), **DEPLOYR** (boot image, delay, which server regenerates it). Full details are in the tooltips.
 - SOURCE bar removed: the download folder is in the STATUS tooltip, and STATUS turns red when it is missing.

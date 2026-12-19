@@ -1,8 +1,8 @@
 # 2Pint UpdateR
 
-A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, **2PXE**, **iPXE Anywhere Web Service** and **DeployR**, on this computer or on remote servers, from one window.
+A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, **2PXE**, **iPXE Anywhere Web Service** and **DeployR** servers, on this computer or on remote servers, and for **StifleR clients**, from one window.
 
-> Internal tool, not an official 2Pint Software product. Based on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
+> Community tool, not an official 2Pint Software product and not supported by 2Pint. Use at your own risk and test in a lab first. Based on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
 
 ## How it works
 
@@ -18,6 +18,16 @@ After a successful install the used zips and extracted files are removed. Cancel
 - **Remote servers**: PowerShell Remoting (WinRM 5985). The server list comes from the **StifleR URL** (registered infrastructure services + the StifleR host) or is typed in. Access is tested automatically before the first remote step. Installs are silent (`msiexec /qn /norestart`).
 
 Running from a domain-joined machine is the simplest. Outside a domain you need credentials (Settings → Account…) and the servers in TrustedHosts; UpdateR shows the command but does not change that setting itself.
+
+## StifleR clients
+
+Switch the header to **StifleR clients**:
+
+1. **Check for updates** reads the clients from the StifleR API: version, connected or not, last connection, and the newest release in the client's channel. Outdated clients that are connected are ticked.
+2. **Update** first checks WinRM on the ticked clients, so nothing is downloaded for clients that can't be reached. It then takes the client MSI out of the same StifleR zip as the servers, checks its UpgradeCode, copies it to each client and installs it silently. The client keeps its settings.
+3. Up to 10 clients are updated at the same time (configurable in Settings).
+
+The clients need WinRM, for example by GPO (WinRM service, the "Allow remote server management through WinRM" policy and a firewall rule limited to the machine running UpdateR), and the account running UpdateR needs admin rights on them.
 
 ## Requirements
 

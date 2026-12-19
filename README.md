@@ -1,12 +1,11 @@
-# DeployR community tools
+# 2Pint community tools
 
-PowerShell tools that make day-to-day work with **[2Pint DeployR](https://documentation.2pintsoftware.com/deployr)** faster: getting applications into DeployR, keeping the content library tidy, and bringing content back when it's needed again.
+Small vibe-coded tools for 2Pint products, built to make my own work easier: getting applications into **[DeployR](https://documentation.2pintsoftware.com/deployr)**, keeping its content library tidy, and keeping **StifleR**, **2PXE**, **iPXE Anywhere Web Service**, **DeployR** and the **StifleR clients** up to date.
 
 > [!IMPORTANT]
-> Community tools. Not official 2Pint Software products and not supported by 2Pint. Use at your own risk, and test on a non-production DeployR server first.
+> Community tools. Not official 2Pint Software products and not supported by 2Pint. Use at your own risk, and test in a lab or on a non-production server first.
 
-[![Latest release](https://img.shields.io/github/v/release/d11n/DeployR?label=release)](https://github.com/d11n/DeployR/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/github/license/d11n/DeployR)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/github/license/d11n/2Pint)](LICENSE)
 ![PowerShell 7+](https://img.shields.io/badge/PowerShell-7%2B-3D7EBF)
 
 ## Tools
@@ -14,6 +13,7 @@ PowerShell tools that make day-to-day work with **[2Pint DeployR](https://docume
 | Tool | What it does | Docs |
 |---|---|---|
 | **[AppFetchR](AppFetchR/)** | Import WinGet apps into DeployR, find content that's unused, old or duplicated, delete it safely with a backup, and restore it later. One GUI, three tabs. | [README](AppFetchR/README.md) · [Changelog](AppFetchR/CHANGELOG.md) |
+| **[UpdateR](UpdateR/)** | Check, download and install updates for StifleR, 2PXE, iPXE WS and DeployR servers (locally or over WinRM, with DeployR boot image regeneration) and for StifleR clients. | [README](UpdateR/README.md) · [Changelog](UpdateR/CHANGELOG.md) |
 
 ---
 
@@ -53,7 +53,7 @@ A PowerShell 7 GUI that runs on the DeployR server (or an admin machine with the
 
 ### Get started
 
-1. Download `DeployR-AppFetchR.ps1` from the [latest release](https://github.com/d11n/DeployR/releases/latest) (or from [AppFetchR/](AppFetchR/)).
+1. Download `DeployR-AppFetchR.ps1` from [AppFetchR/](AppFetchR/) or from its release on the [Releases](https://github.com/d11n/2Pint/releases) page.
 2. Run it on the DeployR server in PowerShell 7:
    ```powershell
    Unblock-File .\DeployR-AppFetchR.ps1
@@ -68,9 +68,26 @@ A PowerShell 7 GUI that runs on the DeployR server (or an admin machine with the
 
 ---
 
+## UpdateR
+
+A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date, built on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
+
+- **Servers:** compares the installed StifleR, 2PXE, iPXE WS and DeployR versions with [releases.2pintsoftware.com](https://releases.2pintsoftware.com/), installed channel only. **Update** downloads (SHA256 checked), checks the MSI (version, UpgradeCode) and installs, on this computer or on remote servers over WinRM. With a DeployR update the boot image is regenerated; the passcode is asked at install time and never saved.
+- **StifleR clients:** reads the clients from the StifleR API, ticks the outdated ones that are connected, checks WinRM first, then installs the client MSI from the same release silently, up to 10 at a time.
+- Server list from the StifleR API or typed in; credentials for machines outside the domain (DPAPI-encrypted when remembered).
+
+```powershell
+Unblock-File .\2Pint-UpdateR.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\2Pint-UpdateR.ps1
+```
+
+See the [UpdateR README](UpdateR/README.md) for requirements, WinRM setup and what is stored where.
+
+---
+
 ## Feedback
 
-Found a bug or have an idea? Open an [issue](https://github.com/d11n/DeployR/issues). Please include the AppFetchR version, your Windows and DeployR versions, and the relevant lines from the activity log.
+Found a bug or have an idea? Open an [issue](https://github.com/d11n/2Pint/issues). Please include the tool and its version, your Windows and product versions, and the relevant lines from the activity log.
 
 ## License
 [GPL-3.0](LICENSE)

@@ -17,14 +17,18 @@
          passcode (checked before the install, never saved), boot image ID and delay.
       After a successful install the used zips and extracted files are removed.
 
+      StifleR clients (view next to SERVERS): Check reads the clients from the StifleR API; Update installs the
+      client MSI from the same StifleR zip on the selected clients over WinRM, N at a time.
+
 .EXAMPLE
     PS> Unblock-File .\2Pint-UpdateR.ps1
     PS> pwsh -NoProfile -ExecutionPolicy Bypass -File .\2Pint-UpdateR.ps1
 
 .NOTES
     Name        : 2Pint-UpdateR.ps1
-    Version     : 2.4.0
+    Version     : 2.5.0
     Author      : denissk
+    Repository  : https://github.com/d11n/2Pint
     Co-author   : Claude (Anthropic) - AI pair programming assistant
     Based on    : Update-2PintStifleRFromZip.ps1 by Gary Blok
                   https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1
@@ -34,13 +38,14 @@
       - Administrator rights to install on this computer; admin rights on the servers for remote mode
       - Remote mode: WinRM (5985) on the servers; outside a domain also credentials + TrustedHosts
       - DeployR.Utility (DeployR client) on the DeployR server for boot image regeneration
+      - StifleR clients view: StifleR URL, WinRM on the clients (e.g. by GPO), admin rights on the clients
 
     Change history: CHANGELOG.md
 #>
 
 #Requires -Version 7.0
 
-$AppVersion = '2.4.0'
+$AppVersion = '2.5.0'
 $AppTitle = '2Pint UpdateR'
 $AppSubtitle = "Update StifleR, 2PXE, iPXE WS and DeployR  -  v$AppVersion"
 
@@ -467,6 +472,8 @@ $script:Settings = @{
     TargetMode             = ''         # 'Local' or 'Remote' (2.0.0)
     ServerSource           = ''         # 'Api' or 'Manual'
     AutoDiscover           = ''         # 'True' / 'False'
+    ClientDnsSuffix        = ''         # 2.5.0: empty = domain of the StifleR URL
+    ClientParallel         = '10'       # 2.5.0: clients updated at the same time
 }
 $script:SettingsLoadNote = ''
 $script:SettingsLoadedFrom = @()
@@ -803,6 +810,46 @@ $textModule = New-ThemedTextBox -X 24 -Y 24 -W 700 -Parent $settingsForm
 $textModule.PlaceholderText = 'Folder of DeployR.Utility (or its parent, or the .psd1 file)'
 $buttonModuleBrowse = New-SettingsButton -Text 'Browse' -X 736 -Y 24
 Add-SettingsRow @($labelModulePath, $labelModuleStatus, $textModule.Tag, $buttonModuleBrowse) 76 $whenLocal
+
+# CLIENTS (2.5.0)
+$secClients = New-SettingsLabel -Text 'STIFLER CLIENTS' -X 24 -Y 6 -W 400 -Section
+Add-SettingsRow @($secClients) 42
+$labelClientSuffix = New-SettingsLabel -Text 'DNS SUFFIX OF THE CLIENTS' -X 24 -Y 0 -W 300
+$labelClientParallel = New-SettingsLabel -Text 'AT THE SAME TIME' -X 340 -Y 0 -W 170
+$labelClientStatus = New-SettingsLabel -Text '' -X 520 -Y 2 -W 336 -Status
+$textClientSuffix = New-ThemedTextBox -X 24 -Y 24 -W 300 -Parent $settingsForm
+$textClientSuffix.PlaceholderText = 'e.g. holonet.lab (empty = domain of the StifleR URL)'
+$textClientParallel = New-ThemedTextBox -X 340 -Y 24 -W 160 -Parent $settingsForm
+Add-SettingsRow @($labelClientSuffix, $labelClientParallel, $labelClientStatus, $textClientSuffix.Tag, $textClientParallel.Tag) 76
+
+function Get-ClientDnsSuffix {
+    <# Suffix for client names from the StifleR API (ComputerName is the short name): setting, else the StifleR host's domain. #>
+    $s = ([string]$script:Settings.ClientDnsSuffix).Trim().Trim('.')
+    if ($s) { return $s }
+    try { $h = ([Uri]$script:Settings.StifleRApiUrl).Host; if ($h -match '\.') { return ($h -split '\.', 2)[1] } } catch { }
+    return ''
+}
+
+function Update-ClientFields {
+    $suffix = $textClientSuffix.Text.Trim().Trim('.')
+    $par = 0
+    $suffixOk = (-not $suffix) -or ($suffix -match '^[A-Za-z0-9][A-Za-z0-9\.\-]*$')
+    $parOk = [int]::TryParse($textClientParallel.Text.Trim(), [ref]$par) -and $par -ge 1 -and $par -le 50
+    $textClientSuffix.Tag.Tag.Error = -not $suffixOk; $textClientSuffix.Tag.Invalidate()
+    $textClientParallel.Tag.Tag.Error = -not $parOk; $textClientParallel.Tag.Invalidate()
+    if ($suffixOk) { $script:Settings.ClientDnsSuffix = $suffix }
+    if ($parOk) { $script:Settings.ClientParallel = [string]$par }
+    if ($suffixOk -and $parOk) { Save-Settings }
+    if (-not $suffixOk) { Set-FieldState -Box $null -StatusLabel $labelClientStatus -Ok $false -Message 'Not a DNS suffix' }
+    elseif (-not $parOk) { Set-FieldState -Box $null -StatusLabel $labelClientStatus -Ok $false -Message '1 - 50 clients at the same time' }
+    else {
+        $eff = Get-ClientDnsSuffix
+        Set-FieldState -Box $null -StatusLabel $labelClientStatus -Ok $true -Info:(-not $suffix) -Message $(if ($suffix) { 'OK' } elseif ($eff) { "Using $eff (from the StifleR URL)" } else { 'Set the StifleR URL or a suffix' })
+    }
+    return ($suffixOk -and $parOk)
+}
+$textClientSuffix.Add_Leave({ [void](Update-ClientFields) })
+$textClientParallel.Add_Leave({ [void](Update-ClientFields) })
 
 $buttonSettingsDone = New-SettingsButton -Text 'Done' -X 736 -Y 0 -Primary
 $labelSettingsHint = New-SettingsLabel -Text '' -X 24 -Y 0 -W 700 -Status
@@ -1196,6 +1243,160 @@ $form.Controls.Add($labelTarget)
 $productsBox = New-RoundedContainer -Child $gridProducts -X 28 -Y 208 -W 1044 -H 400 -Anchor $anchorTLR
 $form.Controls.Add($productsBox)
 Add-SlimScrollBar $gridProducts
+
+# --- 2.5.0: SERVERS / CLIENTS view switch and the clients grid ---
+$script:View = 'Servers'
+$script:Clients = @()
+
+# Segmented switch SERVERS | CLIENTS in the header, left of Settings (same look as the buttons)
+$viewSwitch = New-Object System.Windows.Forms.Panel
+$viewSwitch.Location = New-Object System.Drawing.Point(560, 36)
+$viewSwitch.Size = New-Object System.Drawing.Size(220, 34)
+$viewSwitch.Anchor = $anchorTR
+$viewSwitch.BackColor = $Theme.Bg
+$viewSwitch.Cursor = [System.Windows.Forms.Cursors]::Hand
+$viewSwitch.Tag = @{ Hover = $null; Items = @(@{ View = 'Servers'; Text = 'Servers' }, @{ View = 'Clients'; Text = 'StifleR clients' }) }
+$viewSwitch.Add_Paint({
+    param($s, $e)
+    $g = $e.Graphics
+    Invoke-RoundedFill -G $g -Control $s -Fill $Theme.Header -Border $Theme.Border -Radius 8
+    $half = ($s.Width - 6) / 2
+    for ($i = 0; $i -lt 2; $i++) {
+        $it = $s.Tag.Items[$i]
+        $rect = New-Object System.Drawing.RectangleF((3 + $i * $half), 3, ($half), ($s.Height - 7))
+        $sel = $script:View -eq $it.View
+        if ($sel -or ($s.Tag.Hover -eq $i -and $s.Enabled)) {
+            $fill = if (-not $s.Enabled) { $Theme.Border } elseif ($sel) { $Theme.Accent } else { $Theme.Border }
+            $path = New-RoundedPath -Rect $rect -Radius 6
+            $brush = New-Object System.Drawing.SolidBrush($fill)
+            $g.FillPath($brush, $path); $brush.Dispose(); $path.Dispose()
+        }
+        $fore = if (-not $s.Enabled) { $Theme.Muted } elseif ($sel) { [System.Drawing.Color]::White } else { $Theme.Text }
+        $font = $FontNormal        # same font for both halves; the selected one is shown by colour only
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $it.Text, $font,
+            (New-Object System.Drawing.Rectangle([int]$rect.X, [int]$rect.Y, [int]$rect.Width, [int]$rect.Height)), $fore,
+            [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, SingleLine, EndEllipsis')
+    }
+})
+$viewSwitch.Add_MouseMove({ param($s, $e) $h = [int]($e.X -ge ($s.Width / 2)); if ($s.Tag.Hover -ne $h) { $s.Tag.Hover = $h; $s.Invalidate() } })
+$viewSwitch.Add_MouseLeave({ $this.Tag.Hover = $null; $this.Invalidate() })
+$viewSwitch.Add_EnabledChanged({ $this.Invalidate() })
+$viewSwitch.Add_MouseClick({
+    param($s, $e)
+    if ($script:Busy) { return }
+    $v = $s.Tag.Items[[int]($e.X -ge ($s.Width / 2))].View
+    if ($v -ne $script:View) { Set-View $v }
+})
+$form.Controls.Add($viewSwitch)
+
+$gridClients = New-Object System.Windows.Forms.DataGridView
+Set-GridTheme $gridClients
+$gridClients.ReadOnly = $false
+$gridClients.MultiSelect = $false
+$selCol = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+$selCol.Name = 'Sel'; $selCol.HeaderText = ''; $selCol.FillWeight = 5; $selCol.SortMode = 'NotSortable'; $selCol.ReadOnly = $true
+[void]$gridClients.Columns.Add($selCol)
+foreach ($c in @(@('Client', 22, 'CLIENT'), @('Installed', 13, 'INSTALLED'), @('Latest', 13, 'LATEST RELEASE'), @('Online', 9, 'ONLINE'),
+        @('Seen', 15, 'LAST CONNECTED'), @('Status', 23, 'STATUS'))) {
+    $col = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+    $col.Name = $c[0]; $col.HeaderText = $c[2]; $col.FillWeight = $c[1]; $col.ReadOnly = $true
+    $col.SortMode = 'NotSortable'
+    [void]$gridClients.Columns.Add($col)
+}
+$clientsBox = New-RoundedContainer -Child $gridClients -X 28 -Y 208 -W 1044 -H 400 -Anchor $anchorTLR
+$clientsBox.Visible = $false
+$form.Controls.Add($clientsBox)
+Add-SlimScrollBar $gridClients
+$gridClients.ReadOnly = $true
+
+function Invoke-TickBox {
+    <# Same rounded tick box as New-ThemedCheck, drawn into a grid cell. State: 0 off, 1 on, 2 some (header). #>
+    param([System.Drawing.Graphics]$G, [System.Drawing.Rectangle]$Cell, [int]$State, [bool]$Enabled = $true)
+    $size = 18
+    $x = $Cell.X + [int](($Cell.Width - $size) / 2); $y = $Cell.Y + [int](($Cell.Height - $size) / 2)
+    $G.SmoothingMode = 'AntiAlias'
+    $path = New-RoundedPath -Rect (New-Object System.Drawing.RectangleF($x, $y, $size, $size)) -Radius 5
+    if ($State -gt 0) {
+        $brush = New-Object System.Drawing.SolidBrush($(if ($Enabled) { $Theme.Accent } else { $Theme.Border }))
+        $G.FillPath($brush, $path); $brush.Dispose()
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 2)
+        $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+        if ($State -eq 1) {
+            $G.DrawLines($pen, [System.Drawing.PointF[]]@(
+                (New-Object System.Drawing.PointF(($x + 4.5), ($y + 9.5))),
+                (New-Object System.Drawing.PointF(($x + 7.8), ($y + 12.8))),
+                (New-Object System.Drawing.PointF(($x + 13.5), ($y + 5.8)))))
+        }
+        else { $G.DrawLine($pen, ($x + 5), ($y + 9), ($x + 13), ($y + 9)) }
+        $pen.Dispose()
+    }
+    else {
+        $brush = New-Object System.Drawing.SolidBrush($Theme.Panel)
+        $G.FillPath($brush, $path); $brush.Dispose()
+        $pen = New-Object System.Drawing.Pen($Theme.Border, 1.5)
+        $G.DrawPath($pen, $path); $pen.Dispose()
+    }
+    $path.Dispose()
+}
+
+$gridClients.Add_CellPainting({
+    param($s, $e)
+    if ($e.ColumnIndex -ne 0) { return }
+    $e.PaintBackground($e.CellBounds, ($e.RowIndex -ge 0))
+    if ($e.RowIndex -lt 0) {
+        if ($script:Clients.Count) {
+            $n = @($script:Clients | Where-Object Selected).Count
+            Invoke-TickBox -G $e.Graphics -Cell $e.CellBounds -State $(if ($n -eq 0) { 0 } elseif ($n -eq $script:Clients.Count) { 1 } else { 2 }) -Enabled (-not $script:Busy)
+        }
+    }
+    else {
+        $c = $script:ClientByRow[$e.RowIndex]
+        if ($c) { Invoke-TickBox -G $e.Graphics -Cell $e.CellBounds -State ([int][bool]$c.Selected) -Enabled (-not $script:Busy) }
+    }
+    $e.Handled = $true
+})
+$gridClients.Add_CellMouseClick({
+    param($s, $e)
+    if ($script:Busy -or $e.ColumnIndex -ne 0) { return }
+    if ($e.RowIndex -lt 0) {
+        # header box: all on, or all off when everything is already on
+        $all = @($script:Clients | Where-Object Selected).Count -eq $script:Clients.Count
+        foreach ($c in $script:Clients) { $c.Selected = -not $all }
+    }
+    else {
+        $c = $script:ClientByRow[$e.RowIndex]
+        if ($c) { $c.Selected = -not $c.Selected }
+    }
+    $s.Invalidate()
+    Update-Buttons
+})
+$script:ClientByRow = @{}
+
+# Selection shortcuts (clients view only)
+$linkSelOutdated = New-ThemedLabel -Text 'Select outdated + online' -X 720 -Y 188 -W 190 -H 18 -Font $FontSmall -Color $Theme.Accent
+$linkSelOutdated.TextAlign = 'MiddleRight'; $linkSelOutdated.Anchor = $anchorTR; $linkSelOutdated.Cursor = [System.Windows.Forms.Cursors]::Hand
+$linkSelNone = New-ThemedLabel -Text 'Clear selection' -X 922 -Y 188 -W 150 -H 18 -Font $FontSmall -Color $Theme.Accent
+$linkSelNone.TextAlign = 'MiddleRight'; $linkSelNone.Anchor = $anchorTR; $linkSelNone.Cursor = [System.Windows.Forms.Cursors]::Hand
+$form.Controls.AddRange(@($linkSelOutdated, $linkSelNone))
+$linkSelOutdated.Visible = $false; $linkSelNone.Visible = $false
+$linkSelOutdated.Add_Click({ if (-not $script:Busy) { foreach ($c in $script:Clients) { $c.Selected = ($c.State -eq 'Outdated' -and $c.Online) }; Show-Clients } })
+$linkSelNone.Add_Click({ if (-not $script:Busy) { foreach ($c in $script:Clients) { $c.Selected = $false }; Show-Clients } })
+
+function Set-View {
+    param([string]$View)
+    $script:View = $View
+    $isClients = $View -eq 'Clients'
+    $productsBox.Visible = -not $isClients
+    $clientsBox.Visible = $isClients
+    $labelTarget.Visible = -not $isClients
+    $linkSelOutdated.Visible = $isClients -and $script:Clients.Count -gt 0
+    $linkSelNone.Visible = $linkSelOutdated.Visible
+    $checkForce.Visible = $true
+    $labelProducts.Text = if ($isClients) { 'STIFLER CLIENTS' } else { 'PRODUCTS' }
+    $viewSwitch.Invalidate()
+    if ($isClients -and -not $script:Clients.Count) { Set-Status 'Check for updates reads the StifleR clients from the StifleR API.' $Theme.Muted }
+    Update-Buttons
+}
 
 function Get-StatusColor {
     param([string]$Status)
@@ -1740,6 +1941,15 @@ function Set-ProductMsi {
 
 function Update-Buttons {
     $buttonCheck.Enabled = -not $script:Busy
+    if ($script:View -eq 'Clients') {
+        $n = @($script:Clients | Where-Object Selected).Count
+        $buttonInstall.Text = if (-not $script:Clients.Count) { 'Update clients' } elseif ($n) { "Update $n client$(if ($n -ne 1) { 's' })" } else { 'Nothing selected' }
+        $buttonInstall.Enabled = (-not $script:Busy) -and $n -gt 0 -and $script:Valid.SourceFolder
+        $gridClients.Invalidate()
+        foreach ($c in @($checkForce, $buttonSetup, $setupStrip, $viewSwitch, $linkSelOutdated, $linkSelNone)) { $c.Enabled = -not $script:Busy }
+        $buttonInstall.Invalidate()
+        return
+    }
     $canInstall = $script:IsAdmin -or $script:RemoteServers.Count
     $pending = @($script:Products | Where-Object { $_.Status -eq 'Update' }).Count
     $found = @($script:Products | Where-Object { $_.Status -in 'New release', 'Downloaded', 'In Downloads', 'Failed' }).Count
@@ -1752,7 +1962,7 @@ function Update-Buttons {
     $buttonInstall.Enabled = (-not $script:Busy) -and $canInstall -and $script:Valid.SourceFolder -and $n -gt 0
     foreach ($c in @($checkForce, $buttonSetup, $setupStrip, $textServers.Tag, $buttonDiscover, $buttonCredentials, $buttonTestAccess,
             $textApi.Tag, $checkAutoDiscover, $radioLocal, $radioRemote, $radioApi, $radioManual, $buttonSettingsDone, $textModule.Tag, $buttonModuleBrowse, $textSource.Tag, $buttonSourceBrowse, $textBootImage.Tag, $textDelay.Tag,
-            $textGenerate.Tag, $buttonGenerateBrowse)) { $c.Enabled = -not $script:Busy }
+            $textGenerate.Tag, $buttonGenerateBrowse, $textClientSuffix.Tag, $textClientParallel.Tag, $viewSwitch)) { $c.Enabled = -not $script:Busy }
     $buttonInstall.Invalidate()
     $setupStrip.Invalidate($true)
     Update-SetupTips
@@ -3831,6 +4041,359 @@ function Invoke-Discover {
     return $true
 }
 
+# ---------------------------------------------------------------------------
+# 2.5.0: StifleR clients
+#   Check   - clients from the StifleR API (POST /api/search/client-extended): version, connected / disconnected,
+#             compared with the newest StifleR release in the client's own channel (no channel upgrades).
+#   Update  - the client MSI (StifleR-ClientApp-x64.msi) comes from the same StifleR zip as the servers
+#             (StifleR-<ver>.zip > StifleR-ClientApp-<ver>.zip). It is copied to each selected client over WinRM
+#             and installed silently (msiexec /i /qn /norestart); the client keeps its settings (registry).
+#             Up to N clients at the same time (Settings). The installed client is found by its UpgradeCode.
+# ---------------------------------------------------------------------------
+$ClientUpgradeCode = '{C6AB9B62-4991-41F3-9D70-B3C8875E4FCF}'
+$ClientStaging = 'C:\ProgramData\2Pint-UpdateR\Staging'
+
+function Show-Clients {
+    <# Fills the clients grid from $script:Clients (kept sorted by name). #>
+    $gridClients.SuspendLayout()
+    $gridClients.Rows.Clear()
+    $script:ClientByRow = @{}
+    foreach ($c in $script:Clients) {
+        $seen = if ($c.LastSeen) { $c.LastSeen.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { '' }
+        $i = $gridClients.Rows.Add('', $c.Name, $c.Version, $c.Latest, $(if ($c.Online) { 'yes' } else { 'no' }), $seen, $c.Status)
+        $c.RowIndex = $i
+        $script:ClientByRow[$i] = $c
+        $row = $gridClients.Rows[$i]
+        $row.Cells['Status'].Style.ForeColor = switch -Wildcard ($c.State) {
+            'Outdated' { $Theme.Accent } 'Installing' { $Theme.Accent } 'Done' { $Theme.Ok } 'Up to date' { $Theme.Ok }
+            'Restart needed' { $Theme.Warn } 'Failed' { $Theme.Err } 'Unreachable' { $Theme.Err } default { $Theme.Warn }
+        }
+        $row.Cells['Online'].Style.ForeColor = if ($c.Online) { $Theme.Ok } else { $Theme.Muted }
+        if ($c.ToolTip) { $row.Cells['Status'].ToolTipText = $c.ToolTip }
+    }
+    $gridClients.ResumeLayout()
+    $gridClients.Invalidate()
+    $linkSelOutdated.Visible = $script:View -eq 'Clients' -and $script:Clients.Count -gt 0
+    $linkSelNone.Visible = $linkSelOutdated.Visible
+    Update-Buttons
+}
+
+function Set-ClientRow {
+    <# Updates one client's row in place (during the update run). #>
+    param($Client, [string]$State, [string]$Status, [string]$ToolTip)
+    $Client.State = $State; $Client.Status = $Status
+    if ($ToolTip) { $Client.ToolTip = $ToolTip }
+    if ($null -ne $Client.RowIndex -and $Client.RowIndex -lt $gridClients.Rows.Count) {
+        $cell = $gridClients.Rows[$Client.RowIndex].Cells['Status']
+        $cell.Value = $Status
+        $cell.Style.ForeColor = switch ($State) { 'Installing' { $Theme.Accent } 'Outdated' { $Theme.Accent } 'Done' { $Theme.Ok } 'Up to date' { $Theme.Ok } 'Restart needed' { $Theme.Warn } default { $Theme.Err } }
+        if ($ToolTip) { $cell.ToolTipText = $ToolTip }
+        $gridClients.Rows[$Client.RowIndex].Cells['Installed'].Value = $Client.Version
+    }
+    [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Invoke-ClientCheck {
+    if (-not $script:Settings.StifleRApiUrl) {
+        Show-Settings -Focus 'Target' -Hint 'The StifleR clients are read from the StifleR API - enter the StifleR URL (TARGET > Remote servers > From StifleR)'
+        if (-not $script:Settings.StifleRApiUrl) { Set-Status 'No StifleR URL - see Settings.' $Theme.Warn; return }
+    }
+    Set-Status 'Reading the StifleR clients from the StifleR API...' $Theme.Accent
+    Write-Log "Clients: reading from $($script:Settings.StifleRApiUrl)"
+    $limit = 10000
+    $body = @{ Properties = @('ComputerName', 'DomainName', 'ClientVersion', 'DateConnected', 'DateDisconnected'); Rules = $null; OrderBy = 'ComputerName'; Limit = $limit } | ConvertTo-Json
+    $list = @(Invoke-StifleRApi -Path '/api/search/client-extended' -Method Post -Body $body -TimeoutSec 90)
+    if ($list.Count -ge $limit) { Write-Log "Clients: the API returned $limit clients (the limit) - there may be more." Warn }
+    $rel = Get-ReleaseInfo 'stifler'
+    if (-not $rel) { Set-Status 'Could not read the StifleR releases - see the activity log.' $Theme.Err; return }
+    $suffix = Get-ClientDnsSuffix
+    $old = @{}; foreach ($c in $script:Clients) { $old[$c.Name] = $c.Selected }
+    $script:Clients = @(foreach ($c in ($list | Sort-Object ComputerName)) {
+        $name = [string]$c.ComputerName
+        if (-not $name) { continue }
+        $con = try { ([DateTime]$c.DateConnected).ToUniversalTime() } catch { $null }
+        $dis = try { ([DateTime]$c.DateDisconnected).ToUniversalTime() } catch { $null }
+        $online = [bool]($con -and (-not $dis -or $con -gt $dis))
+        $ver = [string]$c.ClientVersion
+        $t = Select-ReleaseChannel -Release $rel -InstalledVersion $ver -AllowNewChannel $false
+        $cmp = if ($t.Version) { Compare-ReleaseVersion -Installed $ver -Release $t.Version } else { $null }
+        $state = if (-not $ver) { 'Unknown version' } elseif (-not $t.Channel) { 'No channel' } elseif ($cmp -eq 1) { 'Outdated' } elseif ($cmp -eq 0) { 'Up to date' } elseif ($cmp -eq -1) { 'Newer' } else { 'Unknown version' }
+        $status = switch ($state) {
+            'Outdated' { "Update to $($t.Version)" }
+            'No channel' { "Channel not on the site (newest: $($t.NewestChannel))" }
+            'Newer' { 'Newer than the release' }
+            default { $state }
+        }
+        [pscustomobject]@{
+            Name = $name; Domain = [string]$c.DomainName; Fqdn = $(if ($suffix) { "$name.$suffix".ToLowerInvariant() } else { $name })
+            Version = $ver; Latest = [string]$t.Version; Target = $t; Online = $online; LastSeen = $con
+            State = $state; Status = $status; ToolTip = ''
+            Selected = $(if ($old.ContainsKey($name)) { $old[$name] -and $state -eq 'Outdated' } else { $state -eq 'Outdated' -and $online })
+            RowIndex = $null
+        }
+    })
+    $script:ClientsCheckTime = Get-Date
+    Show-Clients
+    $out = @($script:Clients | Where-Object State -eq 'Outdated')
+    $on = @($out | Where-Object Online)
+    Write-Log "Clients: $($script:Clients.Count) in StifleR, $($out.Count) outdated ($($on.Count) online)." $(if ($out.Count) { 'Warn' } else { 'Success' })
+    Set-Status $(if ($out.Count) { "$($out.Count) of $($script:Clients.Count) clients outdated, $($on.Count) online and selected." } else { "All $($script:Clients.Count) clients up to date." }) $(if ($out.Count) { $Theme.Accent } else { $Theme.Ok })
+}
+
+function Get-ClientMsi {
+    <#
+      Downloads the StifleR zip for the release (SHA256 checked, reused when already there), takes
+      StifleR-ClientApp-<ver>.zip out of it and StifleR-ClientApp-x64.msi out of that, into
+      <download folder>\StifleRClient\<version>. Checks the MSI UpgradeCode. Returns @{ Path; Version } or throws.
+    #>
+    param($Target)
+    [void](Save-ReleaseZip -Target $Target)
+    $zip = Join-Path $sourceFolder $Target.ZipName
+    $dir = Join-Path $sourceFolder "StifleRClient\$($Target.Version)"
+    $msi = Join-Path $dir 'StifleR-ClientApp-x64.msi'
+    if (-not (Test-Path -LiteralPath $msi)) {
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $outer = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $entry = $outer.Entries | Where-Object { $_.Name -like 'StifleR-ClientApp-*.zip' } | Select-Object -First 1
+            if (-not $entry) { throw "No StifleR-ClientApp-*.zip in $($Target.ZipName)." }
+            $ms = New-Object System.IO.MemoryStream
+            $s = $entry.Open(); try { $s.CopyTo($ms) } finally { $s.Dispose() }
+            $ms.Position = 0
+            $inner = New-Object System.IO.Compression.ZipArchive($ms, [System.IO.Compression.ZipArchiveMode]::Read)
+            try {
+                $m = $inner.Entries | Where-Object { $_.Name -like '*.msi' } | Select-Object -First 1
+                if (-not $m) { throw "No MSI in $($entry.Name)." }
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($m, $msi, $true)
+            }
+            finally { $inner.Dispose(); $ms.Dispose() }
+        }
+        finally { $outer.Dispose() }
+        Unblock-File -LiteralPath $msi -ErrorAction SilentlyContinue
+    }
+    $up = Get-MsiProperty -Path $msi -Name 'UpgradeCode'
+    $pv = Get-MsiProperty -Path $msi -Name 'ProductVersion'
+    if ($up -and $up.ToUpper() -ne $ClientUpgradeCode) { throw "Client MSI has UpgradeCode $up, expected $ClientUpgradeCode - not used." }
+    Write-Log "Clients: package $(Split-Path $msi -Leaf) $pv (UpgradeCode OK) from $($Target.ZipName)."
+    return @{ Path = $msi; Version = [string]$pv; Folder = $dir }
+}
+
+# Runs in a thread job per client (local PowerShell 7); the remote parts run in Windows PowerShell 5.1 on the client.
+$ClientInstallJob = {
+    param([string]$Fqdn, [string]$MsiPath, $Cred, [string]$MsiVersion, [string]$UpgradeCode, [bool]$Force, [string]$Staging)
+    $r = @{ State = 'Failed'; Status = ''; Detail = ''; Version = $null }
+    $findInstalled = {
+        param($Up)
+        $g = $Up.Trim('{}').Replace('-', '')
+        $rev = { param($s) -join ($s.ToCharArray()[($s.Length - 1)..0]) }
+        $packed = (& $rev $g.Substring(0, 8)) + (& $rev $g.Substring(8, 4)) + (& $rev $g.Substring(12, 4))
+        for ($i = 16; $i -lt 32; $i += 2) { $packed += (& $rev $g.Substring($i, 2)) }
+        $key = "HKLM:\SOFTWARE\Classes\Installer\UpgradeCodes\$packed"
+        if (-not (Test-Path $key)) { return $null }
+        foreach ($pc in (Get-Item $key).Property) {
+            $p = $pc
+            $code = '{' + (& $rev $p.Substring(0, 8)) + '-' + (& $rev $p.Substring(8, 4)) + '-' + (& $rev $p.Substring(12, 4)) + '-' +
+                (-join (16, 18 | ForEach-Object { & $rev $p.Substring($_, 2) })) + '-' + (-join (20, 22, 24, 26, 28, 30 | ForEach-Object { & $rev $p.Substring($_, 2) })) + '}'
+            foreach ($root in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+                $u = Get-ItemProperty "$root\$code" -ErrorAction SilentlyContinue
+                if ($u) { return @{ ProductCode = $code; Version = [string]$u.DisplayVersion } }
+            }
+        }
+        return $null
+    }
+    $s = $null
+    try {
+        $p = @{ ComputerName = $Fqdn; ErrorAction = 'Stop'; SessionOption = (New-PSSessionOption -OpenTimeout 30000 -OperationTimeout 1200000) }
+        if ($Cred) { $p.Credential = $Cred; $p.Authentication = 'Negotiate' }
+        try { $s = New-PSSession @p }
+        catch { $r.State = 'Unreachable'; $r.Status = 'WinRM not reachable'; $r.Detail = $_.Exception.Message; return [pscustomobject]$r }
+
+        $inst = Invoke-Command -Session $s -ScriptBlock $findInstalled -ArgumentList $UpgradeCode
+        if (-not $inst) { $r.State = 'Failed'; $r.Status = 'Client not installed (UpgradeCode not found)'; return [pscustomobject]$r }
+        $r.Version = $inst.Version
+        $iv = $null; $mv = $null
+        if (-not $Force -and [version]::TryParse($inst.Version, [ref]$iv) -and [version]::TryParse($MsiVersion, [ref]$mv) -and $iv -ge $mv) {
+            $r.State = 'Up to date'; $r.Status = "Up to date ($($inst.Version))"; return [pscustomobject]$r
+        }
+        $free = Invoke-Command -Session $s -ScriptBlock { param($d) New-Item -ItemType Directory -Path $d -Force | Out-Null; (Get-PSDrive C).Free } -ArgumentList $Staging
+        if ($free -lt 500MB) { $r.Status = "Not enough space on C: ($([math]::Round($free / 1MB)) MB free)"; return [pscustomobject]$r }
+        Copy-Item -LiteralPath $MsiPath -Destination $Staging -ToSession $s -Force -ErrorAction Stop
+        $res = Invoke-Command -Session $s -ArgumentList $Staging, (Split-Path $MsiPath -Leaf) -ScriptBlock {
+            param($Dir, $Name)
+            $msi = Join-Path $Dir $Name
+            $log = "C:\Windows\Temp\2Pint-UpdateR-StifleRClient-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
+            $proc = Start-Process -FilePath msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+            Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue
+            $svc = Get-Service StifleRClient -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne 'Running' -and $proc.ExitCode -in 0, 3010, 1641) {
+                try { Start-Service StifleRClient -ErrorAction Stop } catch { }
+                $svc = Get-Service StifleRClient -ErrorAction SilentlyContinue
+            }
+            @{ Code = $proc.ExitCode; Log = $log; Service = $(if ($svc) { [string]$svc.Status } else { 'missing' }) }
+        }
+        $after = Invoke-Command -Session $s -ScriptBlock $findInstalled -ArgumentList $UpgradeCode
+        if ($after) { $r.Version = $after.Version }
+        $r.Detail = "msiexec $($res.Code), service $($res.Service), log $($res.Log) on the client"
+        switch ($res.Code) {
+            0 { $r.State = 'Done'; $r.Status = "Updated to $($r.Version)$(if ($res.Service -ne 'Running') { " - service $($res.Service)" })" }
+            { $_ -in 3010, 1641 } { $r.State = 'Restart needed'; $r.Status = "Updated to $($r.Version) - restart needed" }
+            1618 { $r.Status = 'Another installation is running - try again later' }
+            default { $r.Status = "msiexec failed ($($res.Code))" }
+        }
+        if ($r.State -eq 'Done' -and $res.Service -ne 'Running') { $r.State = 'Restart needed' }
+    }
+    catch { $r.Status = 'Failed'; $r.Detail = $_.Exception.Message }
+    finally { if ($s) { Remove-PSSession $s -ErrorAction SilentlyContinue } }
+    [pscustomobject]$r
+}
+
+function Test-ClientWinRM {
+    <#
+      Quick WinRM check (Test-WSMan) of the given clients, in parallel, before anything is downloaded or copied.
+      Returns the clients that answered; the others get "WinRM not reachable" in the Status column.
+    #>
+    param($Clients)
+    Set-Status "Checking WinRM on $(@($Clients).Count) client(s)..." $Theme.Accent
+    $jobs = @{}
+    foreach ($c in $Clients) {
+        Set-ClientRow $c 'Installing' 'Checking WinRM...'
+        $a = @($c.Fqdn, (Get-CredentialFor $c.Fqdn))
+        $sb = {
+            param($Fqdn, $Cred)
+            try {
+                $p = @{ ComputerName = $Fqdn; ErrorAction = 'Stop' }
+                if ($Cred) { $p.Credential = $Cred; $p.Authentication = 'Negotiate' }
+                Test-WSMan @p | Out-Null
+                'OK'
+            }
+            catch { $_.Exception.Message }
+        }
+        $j = if ($script:HasThreadJob) { Start-ThreadJob -ScriptBlock $sb -ArgumentList $a -ThrottleLimit 50 } else { Start-Job -ScriptBlock $sb -ArgumentList $a }
+        $jobs[$j.Id] = @{ Job = $j; Client = $c }
+    }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while (@($jobs.Values | Where-Object { $_.Job.State -in 'NotStarted', 'Running' }).Count -and $sw.Elapsed.TotalSeconds -lt 30) {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 150
+    }
+    $ok = @()
+    foreach ($item in $jobs.Values) {
+        $c = $item.Client
+        $res = if ($item.Job.State -in 'NotStarted', 'Running') { Stop-Job $item.Job -ErrorAction SilentlyContinue; 'No answer within 30 s' }
+               else { [string](Receive-Job $item.Job -ErrorAction SilentlyContinue | Select-Object -Last 1) }
+        Remove-Job $item.Job -Force -ErrorAction SilentlyContinue
+        if ($res -eq 'OK') { $ok += $c; Set-ClientRow $c 'Installing' 'WinRM OK - waiting' }
+        else {
+            # WSMan faults come as XML - keep the message only
+            $msg = if ($res -match '<f:Message>(.*?)</f:Message>') { $Matches[1] } else { $res }
+            $msg = ($msg -split '(?<=\.)\s', 2)[0]
+            Set-ClientRow $c 'Unreachable' 'WinRM not reachable' $msg
+            Write-Log "[$($c.Name)] WinRM not reachable - $msg" Error
+        }
+    }
+    return ,$ok
+}
+
+function Invoke-ClientUpdate {
+    $sel = @($script:Clients | Where-Object Selected)
+    if (-not $sel.Count) { return }
+    $todo = @($sel | Where-Object { $_.Target.Channel })
+    $noChannel = @($sel | Where-Object { -not $_.Target.Channel })
+    foreach ($c in $noChannel) { Write-Log "Clients: $($c.Name) - no release in its channel, skipped." Warn }
+    if (-not $todo.Count) { return }
+
+    # 1. WinRM first - nothing is downloaded or copied for clients that cannot be reached
+    $reach = @(Test-ClientWinRM $todo)
+    $unreach = $todo.Count - $reach.Count
+    if (-not $reach.Count) {
+        Set-Status "None of the $($todo.Count) selected client(s) answers over WinRM - nothing downloaded. See the Status column." $Theme.Err
+        Write-Log 'Clients: no selected client reachable over WinRM (GPO not applied yet, client off, or firewall) - stopped before the download.' Error
+        return
+    }
+    if ($unreach) { Write-Log "Clients: $unreach of $($todo.Count) not reachable over WinRM - skipped; continuing with $($reach.Count)." Warn }
+    $todo = $reach
+    $offline = @($todo | Where-Object { -not $_.Online })
+    $par = [Math]::Max(1, [int]$script:Settings.ClientParallel)
+
+    $versions = @($todo | ForEach-Object { $_.Target.Version } | Select-Object -Unique)
+    $msg = "Update $($todo.Count) StifleR client$(if ($todo.Count -ne 1) { 's' }) to $($versions -join ', ')?`r`n`r`n" +
+        "$Dot  Silent install (msiexec /qn /norestart); the StifleR Client service restarts, the client keeps its settings.`r`n" +
+        "$Dot  $par client(s) at the same time; the MSI (~95 MB) is copied to each client over WinRM.`r`n" +
+        $(if ($unreach) { "$Dot  $unreach selected client(s) do not answer over WinRM and are skipped (see the Status column).`r`n" } else { '' }) +
+        $(if ($offline.Count) { "$Dot  $($offline.Count) client(s) answer over WinRM but are not connected to StifleR.`r`n" } else { '' }) +
+        $(if ($script:Force) { "$Dot  Force is on: installed even when the client already has this version.`r`n" } else { '' })
+    if ((Show-UpdateRDialog -Title 'Update StifleR clients' -Kind Question -Buttons YesNo -Message $msg) -ne 'Yes') {
+        foreach ($c in $todo) { Set-ClientRow $c 'Outdated' "Update to $($c.Latest)" 'WinRM OK' }
+        Write-Log 'Clients: update cancelled.'
+        return
+    }
+
+    # Packages (one per release; usually one)
+    $pkgs = @{}
+    foreach ($v in $versions) {
+        $t = ($todo | Where-Object { $_.Target.Version -eq $v } | Select-Object -First 1).Target
+        Set-Status "Preparing the client package $v..." $Theme.Accent
+        try { $pkgs[$v] = Get-ClientMsi -Target $t }
+        catch {
+            Write-Log "Clients: package $v - $($_.Exception.Message)" Error
+            foreach ($c in ($todo | Where-Object { $_.Target.Version -eq $v })) { Set-ClientRow $c 'Failed' 'No package' $_.Exception.Message }
+        }
+    }
+    $queue = New-Object System.Collections.Generic.Queue[object]
+    foreach ($c in $todo) { if ($pkgs.ContainsKey($c.Target.Version)) { $queue.Enqueue($c); Set-ClientRow $c 'Installing' 'Waiting' } }
+    $total = $queue.Count
+    $running = @{}
+    $done = 0
+    Write-Log "Clients: updating $total client(s), $par at the same time."
+    while ($queue.Count -or $running.Count) {
+        while ($queue.Count -and $running.Count -lt $par) {
+            $c = $queue.Dequeue()
+            $pkg = $pkgs[$c.Target.Version]
+            $jobArgs = @($c.Fqdn, $pkg.Path, (Get-CredentialFor $c.Fqdn), $pkg.Version, $ClientUpgradeCode, [bool]$script:Force, $ClientStaging)
+            $job = if ($script:HasThreadJob) { Start-ThreadJob -ScriptBlock $ClientInstallJob -ArgumentList $jobArgs -ThrottleLimit 50 }
+                   else { Start-Job -ScriptBlock $ClientInstallJob -ArgumentList $jobArgs }
+            $running[$job.Id] = @{ Job = $job; Client = $c; Start = Get-Date }
+            Set-ClientRow $c 'Installing' 'Installing...'
+        }
+        foreach ($id in @($running.Keys)) {
+            $item = $running[$id]
+            $job = $item.Job
+            if ($job.State -in 'NotStarted', 'Running') {
+                if (((Get-Date) - $item.Start).TotalMinutes -gt 20) {
+                    Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue
+                    $running.Remove($id); $done++
+                    Set-ClientRow $item.Client 'Failed' 'Timed out after 20 min'
+                    Write-Log "[$($item.Client.Name)] timed out after 20 minutes." Error
+                }
+                continue
+            }
+            $res = Receive-Job $job -ErrorAction SilentlyContinue | Select-Object -Last 1
+            Remove-Job $job -Force -ErrorAction SilentlyContinue
+            $running.Remove($id); $done++
+            $c = $item.Client
+            if (-not $res) { $res = [pscustomobject]@{ State = 'Failed'; Status = 'No result from the job'; Detail = ''; Version = $null } }
+            if ($res.Version) { $c.Version = $res.Version }
+            Set-ClientRow $c $res.State $res.Status $res.Detail
+            $lvl = switch ($res.State) { 'Done' { 'Success' } 'Up to date' { 'Success' } 'Restart needed' { 'Warn' } default { 'Error' } }
+            Write-Log "[$($c.Name)] $($res.Status)$(if ($res.Detail) { " - $($res.Detail)" })" $lvl
+        }
+        Set-Status "Updating StifleR clients: $done of $total finished, $($running.Count) running..." $Theme.Accent
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 250
+    }
+    $total += $unreach
+    $ok = @($todo | Where-Object { $_.State -in 'Done', 'Up to date' }).Count
+    $rs = @($todo | Where-Object { $_.State -eq 'Restart needed' }).Count
+    $bad = $total - $ok - $rs
+    foreach ($c in $todo) { if ($c.State -in 'Done', 'Up to date') { $c.Selected = $false } }
+    # The extracted client MSI is kept only while something still needs it
+    if (-not $bad) { foreach ($p in $pkgs.Values) { Remove-Item -LiteralPath $p.Folder -Recurse -Force -ErrorAction SilentlyContinue } }
+    Show-Clients
+    Write-Log "Clients: $ok updated, $rs need a restart, $bad failed. StifleR shows the new versions once the clients reconnect (Check for updates)." $(if ($bad) { 'Warn' } else { 'Success' })
+    Set-Status "Clients: $ok updated$(if ($rs) { ", $rs need a restart" })$(if ($bad) { ", $bad failed - see the Status column" })." $(if ($bad) { $Theme.Warn } else { $Theme.Ok })
+}
+
 function Get-CheckGaps {
     <#
       2.2.0: what Check for updates needs before it can run. Returns @{ Focus; Text } or $null.
@@ -4128,7 +4691,10 @@ function Invoke-Install {
 $buttonCheck.Add_Click({
     if ($script:Busy) { return }
     $script:Busy = $true; Update-Buttons
-    try { if ((Confirm-CheckReady) -and (Confirm-RemoteReady -Discover)) { Invoke-CheckForUpdates } }
+    try {
+        if ($script:View -eq 'Clients') { Invoke-ClientCheck }
+        elseif ((Confirm-CheckReady) -and (Confirm-RemoteReady -Discover)) { Invoke-CheckForUpdates }
+    }
     catch { Write-Log "Check for updates failed: $($_.Exception.Message)" Error; Set-Status 'Check for updates failed - see the activity log.' $Theme.Err }
     finally { $script:Busy = $false; Update-Buttons }
 })
@@ -4136,7 +4702,7 @@ $buttonCheck.Add_Click({
 $buttonInstall.Add_Click({
     if ($script:Busy) { return }
     $script:Busy = $true; Update-Buttons
-    try { Invoke-UpdateFlow }
+    try { if ($script:View -eq 'Clients') { Invoke-ClientUpdate } else { Invoke-UpdateFlow } }
     catch { Write-Log "Update failed: $($_.Exception.Message)" Error; Set-Status 'Update failed - see the activity log.' $Theme.Err }
     finally { $script:Busy = $false; Update-Buttons }
 })
@@ -4162,7 +4728,8 @@ $buttonSettingsDone.Add_Click({
     $bootOk = Update-BootFields
     $srvOk = Update-ServersField $textServers.Text
     $apiOk = if ($script:Settings.TargetMode -eq 'Remote' -and $script:Settings.ServerSource -eq 'Api') { Update-ApiField } else { $true }
-    if ($srcOk -and $bootOk -and $srvOk -and $apiOk) {
+    $clientOk = Update-ClientFields
+    if ($srcOk -and $bootOk -and $srvOk -and $apiOk -and $clientOk) {
         $script:TargetChosen = $true
         Save-Settings                       # also stores the target mode on the first run
         $settingsForm.DialogResult = 'OK'; $settingsForm.Hide()
@@ -4257,11 +4824,15 @@ $textApi.Text = $script:Settings.StifleRApiUrl
 if ($script:Settings.StifleRApiUrl) { Set-FieldState -Box $null -StatusLabel $labelApiStatus -Ok $true -Message 'OK' }
 $textServers.Text = $script:Settings.RemoteServers
 [void](Update-ServersField $script:Settings.RemoteServers)
+$textClientSuffix.Text = $script:Settings.ClientDnsSuffix
+$textClientParallel.Text = $script:Settings.ClientParallel
+[void](Update-ClientFields)
 [void](Update-BootFields)        # again, now that the target mode is known (Generate.ps1 only matters locally)
 Update-CredentialLabel
 # 2.2.0: Settings is opened by Check for updates when something it needs is missing (not at start)
 
 $form.Add_Shown({
+    Set-View 'Servers'
     if (Get-CheckGaps) { Set-Status 'Click Check for updates - it asks for the missing settings first.' $Theme.Accent }
     # Required module check: DeployR.Utility comes with the DeployR client (not from PSGallery), so it can only be reported
     if ($script:Valid.Module) { Write-Log "Module DeployR.Utility present ($script:DeployRModulePath)." Success }

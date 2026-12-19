@@ -69,7 +69,7 @@
     Author      : d11n
     Co-author   : Claude (Anthropic) - AI pair programming assistant
     License     : GNU General Public License v3.0 (GPL-3.0) - see LICENSE in the repository
-    Repository  : https://github.com/d11n/deployr
+    Repository  : https://github.com/d11n/2Pint
 
     Requirements
       - Windows, PowerShell 7.0 or later
