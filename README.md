@@ -70,18 +70,37 @@ A PowerShell 7 GUI that runs on the DeployR server (or an admin machine with the
 
 ## UpdateR
 
-A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date, built on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
+<a href="UpdateR/"><img src="UpdateR/images/updater-workflow.png" alt="How UpdateR works: Check for updates, Update, Install dialog" width="760"></a>
 
-- **Servers:** compares the installed StifleR, 2PXE, iPXE WS and DeployR versions with [releases.2pintsoftware.com](https://releases.2pintsoftware.com/), installed channel only. **Update** downloads (SHA256 checked), checks the MSI (version, UpgradeCode) and installs, on this computer or on remote servers over WinRM. With a DeployR update the boot image is regenerated; the passcode is asked at install time and never saved.
-- **StifleR clients:** reads the clients from the StifleR API, ticks the outdated ones that are connected, checks WinRM first, then installs the client MSI from the same release silently, up to 10 at a time.
-- Server list from the StifleR API or typed in; credentials for machines outside the domain (DPAPI-encrypted when remembered).
+A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date from one window, built on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
 
-```powershell
-Unblock-File .\2Pint-UpdateR.ps1
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\2Pint-UpdateR.ps1
-```
+### Servers
+- Compares the installed **StifleR** (Server, Dashboards, ActionHub, Beacon), **2PXE**, **iPXE Anywhere Web Service** and **DeployR** with [releases.2pintsoftware.com](https://releases.2pintsoftware.com/). **Installed channel only**: a newer channel (e.g. 1.3 → 1.4) is shown but never installed, because it can bring new prerequisites.
+- **Update** downloads the release (SHA256 checked), checks the MSI inside (version and **UpgradeCode**) against what is installed right now, and installs in the right order (DeployR last).
+- **This computer or remote servers** over WinRM. The server list comes from the **StifleR API** (registered services) or is typed in. Access is tested automatically before the first remote step.
+- **DeployR boot image** is regenerated only when DeployR is updated. The passcode is asked in the Install dialog, checked *before* anything is installed, and never saved.
+- Used zips and extracted files are cleaned up after a successful install.
 
-See the [UpdateR README](UpdateR/README.md) for requirements, WinRM setup and what is stored where.
+### StifleR clients
+- Switch the header to **StifleR clients**: the clients come from the StifleR API with their version, connection state and last connection.
+- Outdated clients that are connected are ticked. **Update** checks WinRM first (nothing is downloaded for unreachable clients), takes `StifleR-ClientApp-x64.msi` out of the same StifleR release and installs it silently, **up to 10 clients at a time**. The client keeps its settings.
+
+<img src="UpdateR/images/updater-architecture.png" alt="What UpdateR talks to: releases site, StifleR API, servers and clients over WinRM" width="760">
+
+### Get started
+
+1. Download `2Pint-UpdateR.ps1` from [UpdateR/](UpdateR/) or from its release on the [Releases](https://github.com/d11n/2Pint/releases) page.
+2. Run it in PowerShell 7, as administrator, in its own process:
+   ```powershell
+   Unblock-File .\2Pint-UpdateR.ps1
+   pwsh -NoProfile -ExecutionPolicy Bypass -File .\2Pint-UpdateR.ps1
+   ```
+3. Click **Check for updates**. On the first run it asks where to check (this computer or remote servers) and for the download folder.
+
+**Requirements:** PowerShell 7+, administrator rights on this computer (local) or on the servers / clients (remote), WinRM on remote machines, DeployR.Utility on the DeployR server for boot image regeneration. See the [UpdateR README](UpdateR/README.md) for the WinRM GPO for clients and what is stored where.
+
+> [!NOTE]
+> Run UpdateR from a domain-joined machine. Outside a domain it needs credentials and TrustedHosts; UpdateR shows the command but never changes TrustedHosts itself.
 
 ---
 

@@ -6,6 +6,8 @@ A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, 
 
 ## How it works
 
+![How UpdateR works](images/updater-workflow.png)
+
 1. **Check for updates** reads the installed versions and compares them with [releases.2pintsoftware.com](https://releases.2pintsoftware.com/). Only the installed channel is used: a newer channel (e.g. 1.3 → 1.4) is shown but never installed, because it can bring new prerequisites. If a setting is missing, Settings opens first.
 2. **Update** downloads the new packages (SHA256 checked), prepares them and checks the MSI inside (ProductVersion, UpgradeCode) against what is installed right now.
 3. The **Install dialog** lists the updates. With a DeployR update it also asks whether to regenerate the boot image, for the DeployR passcode (checked before anything is installed, never saved), the boot image ID and the delay.
@@ -13,6 +15,8 @@ A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, 
 After a successful install the used zips and extracted files are removed. Cancel in the Install dialog keeps the prepared packages; the button then installs directly.
 
 ## Targets
+
+![What UpdateR talks to](images/updater-architecture.png)
 
 - **This computer**: run UpdateR as administrator on the server itself.
 - **Remote servers**: PowerShell Remoting (WinRM 5985). The server list comes from the **StifleR URL** (registered infrastructure services + the StifleR host) or is typed in. Access is tested automatically before the first remote step. Installs are silent (`msiexec /qn /norestart`).
