@@ -72,7 +72,10 @@ A PowerShell 7 GUI that runs on the DeployR server (or an admin machine with the
 
 <a href="UpdateR/"><img src="UpdateR/images/updater-servers.png" alt="2Pint UpdateR - servers after Check for updates" width="760"></a>
 
-A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date from one window. Based on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
+A PowerShell 7 GUI that keeps 2Pint servers and StifleR clients up to date from one window.
+
+> [!NOTE]
+> **UpdateR is built on [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by [Gary Blok](https://github.com/gwblok)** ([2PintLabs](https://github.com/gwblok/2PintLabs)). The update logic comes from his script: which StifleR, 2PXE and DeployR components are installed and in what order, how msiexec and the services are handled, and the DeployR boot image regeneration. UpdateR adds the GUI and everything around it. Thanks, Gary!
 
 ### Servers
 <img src="UpdateR/images/updater-install.png" alt="Install dialog" width="380" align="right">
@@ -118,6 +121,11 @@ Click **Check for updates**; it asks for anything it still needs. Details in the
 ## Feedback
 
 Found a bug or have an idea? Open an [issue](https://github.com/d11n/2Pint/issues). Please include the tool and its version, your Windows and product versions, and the relevant lines from the activity log.
+
+## Credits
+
+- **2Pint UpdateR** is based on [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by [Gary Blok](https://github.com/gwblok), part of [gwblok/2PintLabs](https://github.com/gwblok/2PintLabs). The original update logic (component order, msiexec and service handling, boot image regeneration with `Generate.ps1`, passcode fallback) comes from that script; the GUI, release download and SHA256 check, channel handling, remote servers, StifleR clients and the safety checks were added on top.
+- The tools were written with [Claude](https://claude.ai) (Anthropic) as an AI pair-programming assistant.
 
 ## License
 [GPL-3.0](LICENSE)

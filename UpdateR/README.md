@@ -2,7 +2,11 @@
 
 A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, **2PXE**, **iPXE Anywhere Web Service** and **DeployR** servers, on this computer or on remote servers, and for **StifleR clients**, from one window.
 
-> Community tool, not an official 2Pint Software product and not supported by 2Pint. Use at your own risk and test in a lab first. Based on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
+> [!IMPORTANT]
+> Community tool, not an official 2Pint Software product and not supported by 2Pint. Use at your own risk and test in a lab first.
+
+> [!NOTE]
+> **UpdateR is built on [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by [Gary Blok](https://github.com/gwblok)** ([2PintLabs](https://github.com/gwblok/2PintLabs)). The update logic comes from his script: which StifleR, 2PXE and DeployR components are installed and in what order, how msiexec and the services are handled, and the DeployR boot image regeneration. UpdateR adds the GUI and everything around it. Thanks, Gary!
 
 ![2Pint UpdateR - servers after Check for updates](images/updater-servers.png)
 <sub>Illustration with example data.</sub>
@@ -76,3 +80,9 @@ Start it in its own process (`-File`), not with `.\2Pint-UpdateR.ps1` in a conso
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+- **2Pint UpdateR** is based on [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by [Gary Blok](https://github.com/gwblok), part of [gwblok/2PintLabs](https://github.com/gwblok/2PintLabs). The original update logic (component order, msiexec and service handling, boot image regeneration with `Generate.ps1`, passcode fallback) comes from that script; the GUI, release download and SHA256 check, channel handling, remote servers, StifleR clients and the safety checks were added on top.
+- Written with [Claude](https://claude.ai) (Anthropic) as an AI pair-programming assistant.
+
