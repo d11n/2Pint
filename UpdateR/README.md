@@ -4,6 +4,9 @@ A PowerShell 7 GUI that checks, downloads and installs updates for **StifleR**, 
 
 > Community tool, not an official 2Pint Software product and not supported by 2Pint. Use at your own risk and test in a lab first. Based on the update logic of [Update-2PintStifleRFromZip.ps1](https://github.com/gwblok/2PintLabs/blob/main/StifleR/AutoUpdates/Update-2PintStifleRFromZip.ps1) by Gary Blok.
 
+![2Pint UpdateR - servers after Check for updates](images/updater-servers.png)
+<sub>Illustration with example data.</sub>
+
 ## How it works
 
 ![How UpdateR works](images/updater-workflow.png)
