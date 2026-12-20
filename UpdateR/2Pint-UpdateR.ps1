@@ -26,7 +26,7 @@
 
 .NOTES
     Name        : 2Pint-UpdateR.ps1
-    Version     : 2.5.0
+    Version     : 2.5.1
     Author      : denissk
     Repository  : https://github.com/d11n/2Pint
     Co-author   : Claude (Anthropic) - AI pair programming assistant
@@ -45,7 +45,7 @@
 
 #Requires -Version 7.0
 
-$AppVersion = '2.5.0'
+$AppVersion = '2.5.1'
 $AppTitle = '2Pint UpdateR'
 $AppSubtitle = "Update StifleR, 2PXE, iPXE WS and DeployR  -  v$AppVersion"
 
@@ -4147,11 +4147,19 @@ function Get-ClientMsi {
       <download folder>\StifleRClient\<version>. Checks the MSI UpgradeCode. Returns @{ Path; Version } or throws.
     #>
     param($Target)
-    [void](Save-ReleaseZip -Target $Target)
+    $Target = @($Target)[0]   # always one release
     $zip = Join-Path $sourceFolder $Target.ZipName
     $dir = Join-Path $sourceFolder "StifleRClient\$($Target.Version)"
     $msi = Join-Path $dir 'StifleR-ClientApp-x64.msi'
     if (-not (Test-Path -LiteralPath $msi)) {
+        # The client MSI of this version is extracted once and reused (no new download for the next clients)
+        try { [void](Save-ReleaseZip -Target $Target) }
+        catch {
+            if ($_.Exception.Message -match '404') {
+                throw "$($Target.ZipName) is listed in release.json but not available on releases.2pintsoftware.com (HTTP 404). Check $ReleasesBase/$($Target.ZipPath) in a browser, or try again later."
+            }
+            throw
+        }
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         $outer = [System.IO.Compression.ZipFile]::OpenRead($zip)
@@ -4292,7 +4300,7 @@ function Test-ClientWinRM {
             Write-Log "[$($c.Name)] WinRM not reachable - $msg" Error
         }
     }
-    return ,$ok
+    return $ok
 }
 
 function Invoke-ClientUpdate {
@@ -4304,7 +4312,7 @@ function Invoke-ClientUpdate {
     if (-not $todo.Count) { return }
 
     # 1. WinRM first - nothing is downloaded or copied for clients that cannot be reached
-    $reach = @(Test-ClientWinRM $todo)
+    $reach = @(Test-ClientWinRM $todo | ForEach-Object { $_ })   # flat list of client objects
     $unreach = $todo.Count - $reach.Count
     if (-not $reach.Count) {
         Set-Status "None of the $($todo.Count) selected client(s) answers over WinRM - nothing downloaded. See the Status column." $Theme.Err
@@ -4332,7 +4340,7 @@ function Invoke-ClientUpdate {
     # Packages (one per release; usually one)
     $pkgs = @{}
     foreach ($v in $versions) {
-        $t = ($todo | Where-Object { $_.Target.Version -eq $v } | Select-Object -First 1).Target
+        $t = @($todo | Where-Object { $_.Target.Version -eq $v })[0].Target
         Set-Status "Preparing the client package $v..." $Theme.Accent
         try { $pkgs[$v] = Get-ClientMsi -Target $t }
         catch {
@@ -4343,6 +4351,13 @@ function Invoke-ClientUpdate {
     $queue = New-Object System.Collections.Generic.Queue[object]
     foreach ($c in $todo) { if ($pkgs.ContainsKey($c.Target.Version)) { $queue.Enqueue($c); Set-ClientRow $c 'Installing' 'Waiting' } }
     $total = $queue.Count
+    if (-not $total) {
+        $failedPkg = @($todo | Where-Object { $_.State -eq 'Failed' }).Count
+        Set-Status "No client updated: the client package could not be prepared$(if ($unreach) { ", $unreach client(s) not reachable" }). See the activity log." $Theme.Err
+        Write-Log "Clients: nothing installed - package not available for $failedPkg client(s)$(if ($unreach) { ", $unreach not reachable over WinRM" })." Error
+        Show-Clients
+        return
+    }
     $running = @{}
     $done = 0
     Write-Log "Clients: updating $total client(s), $par at the same time."
@@ -4382,10 +4397,10 @@ function Invoke-ClientUpdate {
         [System.Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 250
     }
-    $total += $unreach
-    $ok = @($todo | Where-Object { $_.State -in 'Done', 'Up to date' }).Count
-    $rs = @($todo | Where-Object { $_.State -eq 'Restart needed' }).Count
-    $bad = $total - $ok - $rs
+    $all = @($sel | Where-Object { $_.Target.Channel })
+    $ok = @($all | Where-Object { $_.State -in 'Done', 'Up to date' }).Count
+    $rs = @($all | Where-Object { $_.State -eq 'Restart needed' }).Count
+    $bad = $all.Count - $ok - $rs
     foreach ($c in $todo) { if ($c.State -in 'Done', 'Up to date') { $c.Selected = $false } }
     # The extracted client MSI is kept only while something still needs it
     if (-not $bad) { foreach ($p in $pkgs.Values) { Remove-Item -LiteralPath $p.Folder -Recurse -Force -ErrorAction SilentlyContinue } }

@@ -145,9 +145,9 @@ Start it in its own process (`-File`), not with `.\2Pint-UpdateR.ps1` in a conso
 ## Tested with
 
 - StifleR 3.1, 2PXE 4.0, iPXE Anywhere Web Service and DeployR 1.4, on separate StifleR and DeployR servers in a lab domain
-- Updates on this computer (StifleR, 2PXE, DeployR with boot image regeneration), Check for updates on remote servers, server discovery from the StifleR API, the StifleR clients list and the WinRM check on Windows 11 clients
+- Updates on this computer (StifleR, 2PXE, DeployR with boot image regeneration), Check for updates on remote servers, server discovery from the StifleR API, StifleR client updates on Windows 11 clients (WinRM check, silent install)
 
-Not verified yet: a remote server install with boot image regeneration, the post-install check in the StifleR API, and client installs at scale. Please report how it goes.
+Not verified yet: a remote server install with boot image regeneration, the post-install check in the StifleR API, and client installs at scale (many clients at once). Please report how it goes.
 
 ## Changes
 

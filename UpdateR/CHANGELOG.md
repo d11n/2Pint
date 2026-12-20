@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.1
+- StifleR clients: fixed the update after the WinRM check. The list of reachable clients came back nested in an extra array, so with several clients the package URL was built from all of them (false HTTP 404) and with one client the update stopped with "The property 'State' cannot be found".
+- Clear message when a release zip listed in release.json is not available on the releases site (HTTP 404), with the URL to check.
+- Stops right away when the client package can't be prepared; the summary now counts every selected client (updated / restart needed / failed or not reachable).
+- The extracted client MSI of a version is reused instead of downloading the StifleR zip again.
+
 ## 2.5.0 - StifleR clients
 - New **Servers | StifleR clients** switch in the header.
 - **Check for updates** in the clients view reads the clients from the StifleR API (`POST /api/search/client-extended`): version, connected or not, last connection; compared with the newest StifleR release in the client's own channel.
